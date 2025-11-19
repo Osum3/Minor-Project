@@ -1,0 +1,120 @@
+#define BLYNK_TEMPLATE_ID "TMPL32_2SAgyp"
+#define BLYNK_TEMPLATE_NAME "soil monitoring"
+#define BLYNK_AUTH_TOKEN "XNnQ7hmqh7tdMiR_M_V-2M9qIp6ha2Cs"
+
+#define BLYNK_PRINT Serial
+#include <ESP8266WiFi.h>
+#include <BlynkSimpleEsp8266.h>
+
+#include <LiquidCrystal.h>
+#include <DHT.h>
+
+char ssid[] = "ayush";
+char pass[] = "1234567890";
+
+#define DHTPIN 12
+#define DHTTYPE DHT11
+#define PH_PIN A0
+#define TDS_PIN A0         
+int relay = 13;
+
+LiquidCrystal lcd(16, 5, 4, 0, 2, 14);
+DHT dht(DHTPIN, DHTTYPE);
+BlynkTimer timer;
+
+float neutralVoltage = 2.50;
+float acidVoltage = 3.00;
+float slope, intercept;
+
+float tdsFactor = 0.5;
+
+void sendToBlynk(float h, float t, float pH, float tdsValue) {
+
+  
+  Blynk.virtualWrite(V0, h);
+  Blynk.virtualWrite(V1, t);
+  Blynk.virtualWrite(V2, pH);
+  Blynk.virtualWrite(V3, tdsValue);
+
+
+}
+
+void readAndSend() {
+
+  float humidity = dht.readHumidity();
+  float temperature = dht.readTemperature();
+
+  digitalWrite(relay, LOW);
+  delay(1500);
+
+  int phADC = analogRead(PH_PIN);
+  float phVoltage = phADC * (5.0 / 1023.0);
+  float pH = slope * phVoltage + intercept;
+
+  digitalWrite(relay, HIGH);
+  delay(1500);
+
+  // ---- Read TDS ----
+  int tdsADC = analogRead(TDS_PIN);
+  if(tdsADC<822)
+  {
+    tdsADC=0;
+  }
+  else if(tdsADC>822)
+  {
+    tdsADC=tdsADC-822;
+  }
+
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("T:");
+  lcd.print(temperature, 1);
+  lcd.print((char)223);
+  lcd.print("C ");
+  lcd.print("H:");
+  lcd.print(humidity, 0);
+  lcd.print("%");
+
+  lcd.setCursor(0, 1);
+  lcd.print("pH:");
+  lcd.print(pH, 2);
+  lcd.print(" ");
+  lcd.print("TDS:");
+  lcd.print(tdsADC, 0);
+  lcd.print("  ppm");
+
+  Serial.print("pH: "); Serial.print(pH, 2);
+  Serial.print("  TDS: "); Serial.print(tdsADC, 0);
+  Serial.print("ppm  Temp: "); Serial.print(temperature);
+  Serial.print("C  Humidity: "); Serial.print(humidity);
+  Serial.println("%");
+
+  sendToBlynk(humidity, temperature, pH, tdsADC);
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+  dht.begin();
+  pinMode(relay, OUTPUT);
+  lcd.begin(16, 2);
+
+  // pH slope calibration
+  slope = (7.0 - 4.0) / (neutralVoltage - acidVoltage);
+  intercept = 7.0 - slope * neutralVoltage;
+
+  lcd.print("Water Monitor");
+  lcd.setCursor(0, 1);
+  lcd.print("Initializing...");
+  delay(2000);
+  lcd.clear();
+
+  // Task 2 sec 
+  timer.setInterval(2000L, readAndSend);
+}
+
+void loop() {
+  Blynk.run();
+  timer.run();
+}
